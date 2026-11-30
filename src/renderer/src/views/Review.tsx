@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { parseDiff, type DiffFile } from "../../../shared/diff";
 import { projectEnabled } from "../../../shared/priority";
-import { PROVIDER_NAME, type ComplianceStandard, type Dimension, type DimensionStatus, type Finding, type PullRequest, type RequirementStatus, type ReviewRecord, type ReviewResult, type RunProgress, type SendEvent } from "../../../shared/types";
+import { PROVIDER_NAME, clampParallel, type ComplianceStandard, type Dimension, type DimensionStatus, type Finding, type PullRequest, type RequirementStatus, type ReviewRecord, type ReviewResult, type RunProgress, type SendEvent } from "../../../shared/types";
 import type { Ctx } from "../App";
 import { ClaudeBanner } from "./Reviews";
 import { COMPLIANCE_STATUS, Dialog, Highlight, IconAsk, IconCheck, IconChevron, IconCross, IconDoc, IconShield, IconWarn, SEV, Switch, TONE, VerdictIcon, api, errorText, isFinished, plural, prNumber, shortRepo, timeAgo, unitName, verdictWord } from "../ui";
@@ -215,7 +215,11 @@ function RunPanel({ ctx, pr, review }: { ctx: Ctx; pr: PullRequest; review?: Rev
     return (
       <section className="answer" style={neutral}>
         <div className="answer-word">Up next</div>
-        <p>Reviews run one at a time to protect your Claude usage limits, in your project priority order.</p>
+        <p>
+          {clampParallel(ctx.state.settings.parallelReviews) === 1
+            ? "Reviews run one at a time to protect your Claude usage limits, in your project priority order."
+            : `Up to ${clampParallel(ctx.state.settings.parallelReviews)} reviews run at once, as set in Settings. This one starts when there's room, in your project priority order.`}
+        </p>
         <button className="btn small" style={{ marginTop: 12 }} onClick={() => attempt(() => api().cancelReview(pr.key))}>Cancel</button>
       </section>
     );

@@ -131,3 +131,22 @@ describe("compliance checklists in the bundle", () => {
     expect(existsSync(path.join(without.dir, "compliance"))).toBe(false);
   });
 });
+
+describe("several reviews at once", () => {
+  it("prepares many bundles from the same repository at the same time", async () => {
+    const make = (n: number) => prepareBundle({
+      pr: { key: `a:o/r#${100 + n}`, accountId: "a", provider: "github", repo: "o/r", number: 100 + n, title: "t", author: "a", url: "", description: "", baseRef: "main", headRef: "f", baseSha, headSha, additions: 0, deletions: 0, updatedAt: "" },
+      details: { mergeBaseSha: baseSha, linkedIssues: [], comments: [] },
+      remote: { url: pathToFileURL(origin).href, authHeader: "" },
+      docs: [],
+      rules: [],
+      cacheRoot: path.join(root, "cache-parallel"),
+      bundleRoot: path.join(root, "bundles"),
+    });
+    const bundles = await Promise.all([1, 2, 3, 4, 5].map(make));
+    for (const b of bundles) {
+      expect(b.diff).toContain("+two");
+      expect(readFileSync(path.join(b.dir, "head", "a.txt"), "utf8")).toBe("one\ntwo\n");
+    }
+  }, 60_000);
+});

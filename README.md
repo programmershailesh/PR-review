@@ -24,7 +24,7 @@ A desktop app that reviews the pull requests and merge requests assigned to you 
 - **Checks your rules.** Upload your coding standards as PDF, Word, Markdown or text, add quick one-line rules, and the reviewer also reads files like `CLAUDE.md` and `CONTRIBUTING.md` from the project.
 - **Checks compliance standards.** Pick standards such as SOC 2, PCI DSS, GDPR or a content security policy for each project. Issues name the exact control they break.
 - **Reviews anything by link.** Paste a link to any pull request or merge request you can see, including ones that are already merged.
-- **Works in the background.** Reviews run one at a time while you work, and keep going if you close the window.
+- **Works in the background.** Reviews run while you work, one at a time or up to 50 at once, and keep going if you close the window.
 - **You stay in charge.** Turn issues on or off, edit the wording, and choose how to send the review. Nothing is posted without you.
 
 ## Before you start
@@ -80,7 +80,7 @@ Open **Projects**. Every project with something assigned to you appears here. Tu
 
 ![The Projects page, with three projects in review order](docs/screenshots/projects.png)
 
-Reviews run one at a time, in this order:
+Reviews run one at a time by default, in this order. To run more at once, raise **Reviews at the same time** in Settings.
 
 1. A review you started yourself.
 2. The highest project with something waiting.
@@ -177,6 +177,7 @@ A review takes a few minutes. You can follow its progress, cancel it, or close t
 | Start automatically | Reviews new changes as soon as they're assigned to you |
 | Notify me | Shows a notification when a review is ready |
 | Review depth | **Thorough** runs all six specialists. **Quick** runs correctness, security and requirements only, which uses less of your Claude limit. Both double-check every finding. |
+| Reviews at the same time | How many reviews run together, from 1 to 50. The default is 1. More finishes the queue sooner, but uses your Claude limit faster, since it's shared with your other Claude Code use. Lowering it lets running reviews finish. |
 | Theme | System, light or dark |
 
 ![The same review in the light theme](docs/screenshots/review-light.png)

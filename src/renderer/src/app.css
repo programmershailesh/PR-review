@@ -92,3 +92,9 @@ dialog.wide { width: min(640px, calc(100vw - 32px)); }
 
 /* A radio button keeps its own size, so its focus ring stays round. */
 .choice input { align-self: flex-start; }
+
+/* Reviews at the same time. */
+.stepper { display: flex; align-items: center; gap: 6px; }
+.stepper .input { width: 64px; height: 32px; padding: 0 6px; text-align: center; }
+.stepper .btn { min-width: 32px; }
+.stepper input::-webkit-inner-spin-button, .stepper input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }

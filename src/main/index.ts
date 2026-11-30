@@ -4,6 +4,7 @@ import { z } from "zod";
 import { AppCore } from "./app-core";
 import { migrateUserData } from "./migrate";
 import { Store } from "./store";
+import { MAX_PARALLEL_REVIEWS } from "../shared/types";
 
 const APP_NAME = "Code Reviewer";
 const APP_ID = "app.verdict.desktop"; // Unchanged by the rename, so installers upgrade in place.
@@ -205,6 +206,7 @@ function registerIpc(): void {
         depth: z.enum(["quick", "thorough"]).optional(),
         theme: z.enum(["system", "light", "dark"]).optional(),
         reviewNewProjects: z.boolean().optional(),
+        parallelReviews: z.number().int().min(1).max(MAX_PARALLEL_REVIEWS).optional(),
       }),
     ]),
     (p) => core.updateSettings(Object.fromEntries(Object.entries(p).filter(([, v]) => v !== undefined))),

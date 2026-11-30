@@ -49,7 +49,7 @@ Why it is built this way:
 - Guidelines come from `base/`, so a PR cannot rewrite the rules it is judged by.
 - `--setting-sources project` keeps the user's own plugins and hooks out of reviews, and the login still works.
 - Code is exported with `core.symlinks=false` and no `.git` folder, so a PR's symlink can't point the reviewer at private files.
-- Run reviews one at a time, because subscription limits are shared with the user's other Claude Code use. Failed reviews are not retried automatically.
+- Reviews run one at a time by default, because subscription limits are shared with the user's other Claude Code use. Settings → "Reviews at the same time" allows 1 to 50 (`parallelReviews`, kept in range by `clampParallel`). Lowering it never stops a running review, and one PR never has two runs at once. Bundles from the same repository take turns fetching (`withRepoLock` in `bundle.ts`), because git can't fetch into one repository twice at once. Failed reviews are not retried automatically.
 
 Compliance standards:
 - Code review can only check the code-level side of a standard, so the app never says a project is compliant. The UI says so wherever standards appear.

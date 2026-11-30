@@ -1,4 +1,5 @@
-import { PROVIDER_NAME, type Settings } from "../../../shared/types";
+import { useEffect, useState } from "react";
+import { MAX_PARALLEL_REVIEWS, PROVIDER_NAME, clampParallel, type Settings } from "../../../shared/types";
 import type { Ctx } from "../App";
 import { Switch, api } from "../ui";
 
@@ -8,6 +9,35 @@ export function Segmented<T extends string>({ value, items, onChange, label }: {
       {items.map(([v, l]) => (
         <button key={v} type="button" aria-pressed={value === v} onClick={() => onChange(v)}>{l}</button>
       ))}
+    </div>
+  );
+}
+
+/** A number with − and + buttons. The typed value is saved when the field loses focus or Enter is pressed. */
+function Stepper({ value, min, max, label, onChange }: { value: number; min: number; max: number; label: string; onChange: (v: number) => void }) {
+  const [text, setText] = useState(String(value));
+  useEffect(() => setText(String(value)), [value]);
+  const commit = (v: number) => {
+    const n = Math.min(max, Math.max(min, Math.round(v)));
+    setText(String(n));
+    if (n !== value) onChange(n);
+  };
+  return (
+    <div className="stepper" role="group" aria-label={label}>
+      <button type="button" className="btn small" aria-label="Fewer" disabled={value <= min} onClick={() => commit(value - 1)}>−</button>
+      <input
+        className="input"
+        type="number"
+        inputMode="numeric"
+        min={min}
+        max={max}
+        aria-label={label}
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        onBlur={() => commit(Number(text) || value)}
+        onKeyDown={(e) => e.key === "Enter" && commit(Number(text) || value)}
+      />
+      <button type="button" className="btn small" aria-label="More" disabled={value >= max} onClick={() => commit(value + 1)}>+</button>
     </div>
   );
 }
@@ -82,6 +112,17 @@ export function SettingsView({ ctx, onKeys }: { ctx: Ctx; onKeys: () => void }) 
             <small>{settings.depth === "thorough" ? "All specialists plus double-checking. Uses more of your Claude limit." : "Correctness, security and requirements only, plus double-checking. Uses less of your Claude limit."}</small>
           </div>
           <div className="li-end"><Segmented label="Review depth" value={settings.depth} items={[["quick", "Quick"], ["thorough", "Thorough"]]} onChange={(depth) => set({ depth })} /></div>
+        </div>
+        <div className="li center">
+          <div className="li-main">
+            <b>Reviews at the same time</b>
+            <small>
+              {clampParallel(settings.parallelReviews) === 1
+                ? `One at a time, the rest wait their turn. Up to ${MAX_PARALLEL_REVIEWS} can run together.`
+                : `Up to ${clampParallel(settings.parallelReviews)} run together. They share your Claude limit with your other Claude Code use, so it runs out sooner.`}
+            </small>
+          </div>
+          <div className="li-end"><Stepper label="Reviews at the same time" value={clampParallel(settings.parallelReviews)} min={1} max={MAX_PARALLEL_REVIEWS} onChange={(parallelReviews) => set({ parallelReviews })} /></div>
         </div>
       </div>
       <p className="note">Nothing is ever posted until you press Send.</p>

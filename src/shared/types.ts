@@ -176,6 +176,16 @@ export interface Settings {
   theme: ThemeSetting;
   /** Whether a project the user hasn't decided on gets reviewed. */
   reviewNewProjects: boolean;
+  /** How many reviews run at the same time, from 1 to MAX_PARALLEL_REVIEWS. */
+  parallelReviews: number;
+}
+
+export const MAX_PARALLEL_REVIEWS = 50;
+
+/** Keeps a saved or typed value in the allowed range. */
+export function clampParallel(n: unknown): number {
+  const v = typeof n === "number" && Number.isFinite(n) ? Math.round(n) : 1;
+  return Math.min(MAX_PARALLEL_REVIEWS, Math.max(1, v));
 }
 
 /** A repository the connected account can access, whether or not anything is assigned from it. */

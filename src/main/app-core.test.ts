@@ -114,6 +114,71 @@ describe("review queue", () => {
     expect(mocks.runReview).toHaveBeenCalledTimes(2);
   });
 
+  it("runs as many reviews at once as the setting allows, and starts more when it's raised", async () => {
+    assigned = [pr(1), pr(2), pr(3), pr(4), pr(5)];
+    store.data.settings.parallelReviews = 3;
+    const releases: (() => void)[] = [];
+    mocks.runReview.mockImplementation(() => new Promise((res) => releases.push(() => res(result))));
+    await core.start();
+    await flush();
+    const count = (state: string) => Object.values(core.state().reviews).filter((r) => r.state === state).length;
+    expect(mocks.runReview).toHaveBeenCalledTimes(3);
+    expect(count("running")).toBe(3);
+    expect(count("queued")).toBe(2);
+    core.updateSettings({ parallelReviews: 4 });
+    await flush();
+    expect(mocks.runReview).toHaveBeenCalledTimes(4);
+    releases.shift()!();
+    await flush();
+    expect(mocks.runReview).toHaveBeenCalledTimes(5);
+    expect(count("ready")).toBe(1);
+    for (const r of releases.splice(0)) r();
+    await flush();
+    expect(count("ready")).toBe(5);
+    expect(core.hasWork()).toBe(false);
+  });
+
+  it("keeps the number of reviews at once between 1 and 50", async () => {
+    core.updateSettings({ parallelReviews: 500 });
+    expect(core.state().settings.parallelReviews).toBe(50);
+    core.updateSettings({ parallelReviews: 0 });
+    expect(core.state().settings.parallelReviews).toBe(1);
+  });
+
+  it("lowering the setting lets running reviews finish, and starts no more until there's room", async () => {
+    assigned = [pr(1), pr(2), pr(3)];
+    store.data.settings.parallelReviews = 2;
+    const releases: (() => void)[] = [];
+    mocks.runReview.mockImplementation(() => new Promise((res) => releases.push(() => res(result))));
+    await core.start();
+    await flush();
+    core.updateSettings({ parallelReviews: 1 });
+    releases.shift()!();
+    await flush();
+    expect(mocks.runReview).toHaveBeenCalledTimes(2);
+    expect(core.state().reviews[pr(3).key]?.state).toBe("queued");
+    releases.shift()!();
+    await flush();
+    expect(mocks.runReview).toHaveBeenCalledTimes(3);
+  });
+
+  it("never runs the same PR twice at once when new commits arrive mid-review", async () => {
+    store.data.settings.parallelReviews = 5;
+    let rejectFirst!: (e: Error) => void;
+    mocks.runReview.mockImplementationOnce(() => new Promise((_res, rej) => (rejectFirst = rej)));
+    await core.start();
+    await flush();
+    assigned = [pr(1, "sha2")];
+    await core.refresh();
+    await flush();
+    // The first run was asked to stop but hasn't yet, so the new one waits.
+    expect(mocks.runReview).toHaveBeenCalledTimes(1);
+    rejectFirst(new Error("cancelled"));
+    await flush();
+    expect(mocks.runReview).toHaveBeenCalledTimes(2);
+    expect(core.state().reviews[pr(1).key]).toMatchObject({ state: "ready", headSha: "sha2" });
+  });
+
   it("doesn't review the same commit twice", async () => {
     await core.start();
     await flush();

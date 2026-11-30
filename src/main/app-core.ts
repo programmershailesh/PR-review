@@ -3,7 +3,7 @@ import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { projectEnabled, queueOrder } from "../shared/priority";
 import { parsePrLink } from "../shared/pr-link";
-import { ALL_PROJECTS, PROVIDER_NAME, type AddFilesOutcome, type AppState, type ClaudeStatus, type ComplianceChoice, type ComplianceStandard, type DocLevel, type FindingDraft, type GuidelineDoc, type GuidelineScope, type ProviderId, type PullRequest, type ReviewRecord, type SendEvent, type Settings } from "../shared/types";
+import { ALL_PROJECTS, PROVIDER_NAME, clampParallel, type AddFilesOutcome, type AppState, type ClaudeStatus, type ComplianceChoice, type ComplianceStandard, type DocLevel, type FindingDraft, type GuidelineDoc, type GuidelineScope, type ProviderId, type PullRequest, type ReviewRecord, type SendEvent, type Settings } from "../shared/types";
 import { checkClaude } from "./claude/auth";
 import { findClaude } from "./claude/find";
 import { loadCatalog, type Catalog } from "./compliance/catalog";
@@ -39,7 +39,8 @@ export interface CoreDeps {
 export class AppCore {
   private claude: ClaudeStatus = { ok: false, found: false, message: "Checking Claude Code…" };
   private refreshing = false;
-  private running?: { prKey: string; abort: AbortController };
+  /** Reviews in progress, by PR key. */
+  private readonly running = new Map<string, AbortController>();
   private pollTimer?: NodeJS.Timeout;
   private background = false;
   private stopping = false;
@@ -67,7 +68,7 @@ export class AppCore {
 
   /** True while reviews are running, or waiting and able to run. */
   hasWork(): boolean {
-    if (this.running) return true;
+    if (this.running.size) return true;
     return this.claude.ok && Object.values(this.data.reviews).some((r) => r.state === "queued");
   }
 
@@ -90,7 +91,7 @@ export class AppCore {
     // A review stopped by quitting stays "running" on disk, so it restarts next launch.
     this.stopping = true;
     clearInterval(this.pollTimer);
-    this.running?.abort.abort();
+    for (const abort of this.running.values()) abort.abort();
     this.deps.store.flush();
   }
 
@@ -135,7 +136,7 @@ export class AppCore {
     this.data.accounts = this.data.accounts.filter((a) => a.id !== id);
     delete this.data.tokens[id];
     for (const pr of this.data.prs.filter((p) => p.accountId === id)) {
-      if (this.running?.prKey === pr.key) this.running.abort.abort();
+      this.abortRun(pr.key);
       delete this.data.reviews[pr.key];
       await rm(this.diffPath(pr.key), { force: true });
     }
@@ -197,7 +198,7 @@ export class AppCore {
       if (keepSent) {
         kept.push(pr);
       } else {
-        if (this.running?.prKey === pr.key) this.running.abort.abort();
+        this.abortRun(pr.key);
         delete this.data.reviews[pr.key];
         void rm(this.diffPath(pr.key), { force: true });
       }
@@ -215,14 +216,14 @@ export class AppCore {
         // Stop automatic work for a turned-off project. Reviews asked for by hand stay.
         const pending = review?.state === "queued" || review?.state === "running";
         if (pending && !review?.manual) {
-          if (this.running?.prKey === pr.key) this.running.abort.abort();
+          this.abortRun(pr.key);
           delete this.data.reviews[pr.key];
         }
         continue;
       }
       if (this.data.settings.autoStart && (!review || review.headSha !== pr.headSha)) {
         // New commits make a run in progress pointless, so stop it rather than spend the usage.
-        if (this.running?.prKey === pr.key) this.running.abort.abort();
+        this.abortRun(pr.key);
         this.enqueue(pr);
       }
     }
@@ -258,7 +259,14 @@ export class AppCore {
     this.pump();
   }
 
-  /* Review queue. One at a time, because subscription limits are shared with the user's other work. */
+  /*
+   * Review queue. One at a time by default, because subscription limits are shared with the user's
+   * other work. The user can allow more at once in Settings.
+   */
+
+  private abortRun(prKey: string): void {
+    this.running.get(prKey)?.abort();
+  }
 
   private enqueue(pr: PullRequest, manual = false): void {
     this.data.reviews[pr.key] = { prKey: pr.key, headSha: pr.headSha, state: "queued", drafts: {}, ...(manual ? { manual } : {}) };
@@ -266,7 +274,7 @@ export class AppCore {
 
   async startReview(prKey: string): Promise<void> {
     let pr = this.findPr(prKey);
-    if (this.running?.prKey === prKey) return;
+    if (this.running.has(prKey)) return;
     // Polling doesn't update a PR added by link, so fetch it now in case it gained commits or merged.
     if (pr.addedByLink) pr = this.replacePr(await this.provider(pr.accountId).getPullRequest(pr.repo, pr.number, pr.accountId), true);
     this.enqueue(pr, true);
@@ -276,7 +284,7 @@ export class AppCore {
 
   async cancelReview(prKey: string): Promise<void> {
     const review = this.data.reviews[prKey];
-    if (this.running?.prKey === prKey) this.running.abort.abort();
+    if (this.running.has(prKey)) this.abortRun(prKey);
     else if (review?.state === "queued") {
       review.state = "failed";
       review.error = "Cancelled.";
@@ -285,9 +293,12 @@ export class AppCore {
   }
 
   private pump(): void {
-    if (this.running || !this.claude.ok) return;
-    const next = queueOrder(this.data.prs, this.data.reviews, this.data.projectOrder)[0];
-    if (next) void this.execute(next);
+    if (!this.claude.ok || this.stopping) return;
+    const free = clampParallel(this.data.settings.parallelReviews) - this.running.size;
+    if (free <= 0) return;
+    // A PR whose earlier run is still stopping waits for it, so two runs never share one PR.
+    const next = queueOrder(this.data.prs, this.data.reviews, this.data.projectOrder).filter((p) => !this.running.has(p.key));
+    for (const pr of next.slice(0, free)) void this.execute(pr);
   }
 
   private docsFor(repo: string): { doc: GuidelineDoc; textPath: string }[] {
@@ -301,7 +312,7 @@ export class AppCore {
   private async execute(pr: PullRequest): Promise<void> {
     const review = this.data.reviews[pr.key] as ReviewRecord;
     const abort = new AbortController();
-    this.running = { prKey: pr.key, abort };
+    this.running.set(pr.key, abort);
     review.state = "running";
     review.headSha = pr.headSha;
     delete review.error;
@@ -374,7 +385,7 @@ export class AppCore {
       }
     } finally {
       if (bundleDir) await removeBundle(bundleDir).catch(() => undefined);
-      this.running = undefined;
+      if (this.running.get(pr.key) === abort) this.running.delete(pr.key);
       if (!this.stopping) {
         this.changed();
         this.pump();
@@ -480,7 +491,7 @@ export class AppCore {
   async removeLinked(prKey: string): Promise<void> {
     const pr = this.findPr(prKey);
     if (!pr.addedByLink) throw new Error("Only changes added by link can be removed. Assigned ones leave the list when they're no longer assigned to you.");
-    if (this.running?.prKey === prKey) this.running.abort.abort();
+    this.abortRun(prKey);
     delete this.data.reviews[prKey];
     this.data.prs = this.data.prs.filter((p) => p.key !== prKey);
     await rm(this.diffPath(prKey), { force: true });
@@ -603,6 +614,7 @@ export class AppCore {
 
   updateSettings(patch: Partial<Settings>): void {
     Object.assign(this.data.settings, patch);
+    if (patch.parallelReviews !== undefined) this.data.settings.parallelReviews = clampParallel(patch.parallelReviews);
     if (patch.reviewNewProjects !== undefined) this.reconcileQueue();
     this.changed();
     this.pump();

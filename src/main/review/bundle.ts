@@ -93,6 +93,20 @@ function safeDocFileName(index: number, name: string): string {
   return `${String(index + 1).padStart(2, "0")}-${base}.md`;
 }
 
+const repoLocks = new Map<string, Promise<unknown>>();
+
+/** Git can't fetch into one repository twice at once, so reviews of the same repository take turns here. */
+async function withRepoLock<T>(key: string, fn: () => Promise<T>): Promise<T> {
+  const run = (repoLocks.get(key) ?? Promise.resolve()).catch(() => undefined).then(fn);
+  const tail = run.catch(() => undefined);
+  repoLocks.set(key, tail);
+  try {
+    return await run;
+  } finally {
+    if (repoLocks.get(key) === tail) repoLocks.delete(key);
+  }
+}
+
 export async function prepareBundle(input: BundleInput): Promise<Bundle> {
   const { pr, details, remote } = input;
   const id = createHash("sha256").update(`${pr.key}:${pr.headSha}`).digest("hex").slice(0, 16);
@@ -104,20 +118,21 @@ export async function prepareBundle(input: BundleInput): Promise<Bundle> {
   await mkdir(dir, { recursive: true });
   await mkdir(input.cacheRoot, { recursive: true });
 
-  await git(["init", "--bare", "--quiet", cacheDir]);
-  const shas = [...new Set([details.mergeBaseSha, pr.headSha])];
-  // Fetching just these two commits keeps this fast, even in very large repositories.
-  await git(["--git-dir", cacheDir, "fetch", "--quiet", "--depth=1", "--no-tags", remote.url, ...shas], {
-    env: authEnv(remote.authHeader),
+  const { diff, numstat } = await withRepoLock(cacheDir, async () => {
+    await git(["init", "--bare", "--quiet", cacheDir]);
+    const shas = [...new Set([details.mergeBaseSha, pr.headSha])];
+    // Fetching just these two commits keeps this fast, even in very large repositories.
+    await git(["--git-dir", cacheDir, "fetch", "--quiet", "--depth=1", "--no-tags", remote.url, ...shas], {
+      env: authEnv(remote.authHeader),
+    });
+
+    await exportCommit(cacheDir, details.mergeBaseSha, path.join(dir, "base"));
+    await exportCommit(cacheDir, pr.headSha, path.join(dir, "head"));
+
+    const diffArgs = ["--git-dir", cacheDir, "diff", "--no-color", "--no-ext-diff", "--no-textconv"];
+    const range = [details.mergeBaseSha, pr.headSha];
+    return { diff: await git([...diffArgs, ...range]), numstat: await git([...diffArgs, "--numstat", ...range]) };
   });
-
-  await exportCommit(cacheDir, details.mergeBaseSha, path.join(dir, "base"));
-  await exportCommit(cacheDir, pr.headSha, path.join(dir, "head"));
-
-  const diffArgs = ["--git-dir", cacheDir, "diff", "--no-color", "--no-ext-diff", "--no-textconv"];
-  const range = [details.mergeBaseSha, pr.headSha];
-  const diff = await git([...diffArgs, ...range]);
-  const numstat = await git([...diffArgs, "--numstat", ...range]);
   const changedFiles = numstat
     .split("\n")
     .filter(Boolean)
