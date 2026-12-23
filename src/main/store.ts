@@ -21,7 +21,7 @@ export interface PersistedData {
   lastRefreshAt?: string;
 }
 
-export const DEFAULT_SETTINGS: Settings = { autoStart: true, notify: true, depth: "thorough", theme: "system", reviewNewProjects: true, parallelReviews: 1 };
+export const DEFAULT_SETTINGS: Settings = { autoStart: true, notify: true, depth: "thorough", theme: "system", reviewNewProjects: true, parallelReviews: 1, showAllChanges: true };
 
 function empty(): PersistedData {
   return {

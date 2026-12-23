@@ -207,6 +207,7 @@ function registerIpc(): void {
         theme: z.enum(["system", "light", "dark"]).optional(),
         reviewNewProjects: z.boolean().optional(),
         parallelReviews: z.number().int().min(1).max(MAX_PARALLEL_REVIEWS).optional(),
+        showAllChanges: z.boolean().optional(),
       }),
     ]),
     (p) => core.updateSettings(Object.fromEntries(Object.entries(p).filter(([, v]) => v !== undefined))),

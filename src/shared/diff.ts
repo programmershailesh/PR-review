@@ -79,6 +79,16 @@ export function parseDiff(patch: string): DiffFile[] {
   return files;
 }
 
+/** Keeps only the hunks holding a line a finding points at, and drops files left with none. */
+export function diffForFindings(files: DiffFile[], findings: { file: string; line: number }[]): DiffFile[] {
+  return files.flatMap((f) => {
+    const lines = new Set(findings.filter((x) => x.file === f.path).map((x) => x.line));
+    if (!lines.size) return [];
+    const hunks = f.hunks.filter((h) => h.lines.some((l) => l.newLine !== undefined && lines.has(l.newLine)));
+    return hunks.length ? [{ ...f, hunks }] : [];
+  });
+}
+
 /** Where a line of the new file sits in the old one. oldLine is absent on an added line. */
 export interface LineAnchor {
   oldPath: string;
