@@ -138,6 +138,12 @@ describe("review queue", () => {
     expect(core.hasWork()).toBe(false);
   });
 
+  it("shows all code changes by default, and remembers when that's turned off", () => {
+    expect(core.state().settings.showAllChanges).toBe(true);
+    core.updateSettings({ showAllChanges: false });
+    expect(core.state().settings.showAllChanges).toBe(false);
+  });
+
   it("keeps the number of reviews at once between 1 and 50", async () => {
     core.updateSettings({ parallelReviews: 500 });
     expect(core.state().settings.parallelReviews).toBe(50);

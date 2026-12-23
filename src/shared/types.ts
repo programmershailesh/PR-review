@@ -178,6 +178,8 @@ export interface Settings {
   reviewNewProjects: boolean;
   /** How many reviews run at the same time, from 1 to MAX_PARALLEL_REVIEWS. */
   parallelReviews: number;
+  /** Whether the Code changes tab shows the whole diff, or only the parts the findings point at. */
+  showAllChanges: boolean;
 }
 
 export const MAX_PARALLEL_REVIEWS = 50;

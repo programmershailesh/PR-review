@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { parseDiff, type DiffFile } from "../../../shared/diff";
+import { diffForFindings, parseDiff, type DiffFile } from "../../../shared/diff";
 import { projectEnabled } from "../../../shared/priority";
 import { PROVIDER_NAME, clampParallel, type ComplianceStandard, type Dimension, type DimensionStatus, type Finding, type PullRequest, type RequirementStatus, type ReviewRecord, type ReviewResult, type RunProgress, type SendEvent } from "../../../shared/types";
 import type { Ctx } from "../App";
@@ -150,7 +150,7 @@ export function ReviewView({ ctx, prKey }: { ctx: Ctx; prKey: string }) {
           <div className="tab-body">
             {tab === "issues" && <IssuesTab pr={pr} review={review} result={result} diff={diff} open={open} setOpen={setOpen} ctx={ctx} setInclude={setInclude} />}
             {tab === "reqs" && <RequirementsTab ctx={ctx} pr={pr} result={result} />}
-            {tab === "code" && <CodeTab result={result} diff={diff} service={PROVIDER_NAME[pr.provider]} onJump={(i) => { setTab("issues"); setOpen(i); }} />}
+            {tab === "code" && <CodeTab result={result} diff={diff} showAll={state.settings.showAllChanges} service={PROVIDER_NAME[pr.provider]} onJump={(i) => { setTab("issues"); setOpen(i); }} />}
             {tab === "checked" && <CheckedTab result={result} catalog={ctx.catalog} />}
           </div>
         </div>
@@ -429,12 +429,19 @@ function RequirementsTab({ ctx, pr, result }: { ctx: Ctx; pr: PullRequest; resul
   );
 }
 
-function CodeTab({ result, diff, service, onJump }: { result: ReviewResult; diff: DiffFile[]; service: string; onJump: (i: number) => void }) {
-  if (!diff.length) return <div className="empty"><b>No code changes to show</b>The saved changes for this review aren't available.</div>;
+function CodeTab({ result, diff: all, showAll, service, onJump }: { result: ReviewResult; diff: DiffFile[]; showAll: boolean; service: string; onJump: (i: number) => void }) {
+  // "Show all" here only lasts while this tab is open, so the setting stays as the user chose it.
+  const [expanded, setExpanded] = useState(false);
+  const focused = !showAll && !expanded;
+  const diff = useMemo(() => (focused ? diffForFindings(all, result.findings) : all), [focused, all, result.findings]);
+  if (!all.length) return <div className="empty"><b>No code changes to show</b>The saved changes for this review aren't available.</div>;
+  const showAllLink = <button className="link" style={{ fontSize: "inherit" }} onClick={() => setExpanded(true)}>Show all changes</button>;
+  if (!diff.length) return <div className="empty"><b>No issues point at the code</b>Only the parts with issues are shown, as set in Settings. {showAllLink}</div>;
   let budget = MAX_DIFF_LINES;
   let truncated = false;
   return (
     <>
+      {focused && <p className="note" style={{ margin: "0 0 12px" }}>Showing only the parts with issues, as set in Settings. {showAllLink}</p>}
       {diff.map((file) => {
         if (budget <= 0) {
           truncated = true;

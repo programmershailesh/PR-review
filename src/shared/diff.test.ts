@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { commentableLines, parseDiff } from "./diff";
+import { commentableLines, diffForFindings, parseDiff } from "./diff";
 
 const PATCH = [
   "diff --git a/src/a.ts b/src/a.ts",
@@ -61,5 +61,41 @@ describe("commentableLines", () => {
   it("uses the new path for a file that didn't exist before", () => {
     const patch = "diff --git a/n.ts b/n.ts\nnew file mode 100644\n--- /dev/null\n+++ b/n.ts\n@@ -0,0 +1 @@\n+x\n";
     expect(commentableLines(parseDiff(patch)).get("n.ts")!.get(1)).toEqual({ oldPath: "n.ts" });
+  });
+});
+
+describe("diffForFindings", () => {
+  const patch = [
+    "diff --git a/a.ts b/a.ts",
+    "--- a/a.ts",
+    "+++ b/a.ts",
+    "@@ -1,2 +1,2 @@",
+    " one",
+    "+two",
+    "@@ -20,2 +20,2 @@",
+    " twenty",
+    "+twenty-one",
+    "diff --git a/b.ts b/b.ts",
+    "--- a/b.ts",
+    "+++ b/b.ts",
+    "@@ -1 +1 @@",
+    "+b",
+    "",
+  ].join("\n");
+  const files = parseDiff(patch);
+
+  it("keeps only the hunks a finding points at, and drops files with none", () => {
+    const kept = diffForFindings(files, [{ file: "a.ts", line: 21 }]);
+    expect(kept.map((f) => f.path)).toEqual(["a.ts"]);
+    expect(kept[0]!.hunks.map((h) => h.header)).toEqual(["@@ -20,2 +20,2 @@"]);
+  });
+  it("keeps a hunk once even when several findings point into it, and leaves the input alone", () => {
+    const kept = diffForFindings(files, [{ file: "a.ts", line: 1 }, { file: "a.ts", line: 2 }, { file: "b.ts", line: 1 }]);
+    expect(kept.map((f) => [f.path, f.hunks.length])).toEqual([["a.ts", 1], ["b.ts", 1]]);
+    expect(files[0]!.hunks).toHaveLength(2);
+  });
+  it("shows nothing when no finding lands on a changed line", () => {
+    expect(diffForFindings(files, [{ file: "a.ts", line: 10 }, { file: "c.ts", line: 1 }])).toEqual([]);
+    expect(diffForFindings(files, [])).toEqual([]);
   });
 });

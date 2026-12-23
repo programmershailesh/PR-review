@@ -124,6 +124,13 @@ export function SettingsView({ ctx, onKeys }: { ctx: Ctx; onKeys: () => void }) 
           </div>
           <div className="li-end"><Stepper label="Reviews at the same time" value={clampParallel(settings.parallelReviews)} min={1} max={MAX_PARALLEL_REVIEWS} onChange={(parallelReviews) => set({ parallelReviews })} /></div>
         </div>
+        <div className="li center">
+          <div className="li-main">
+            <b>Show all code changes</b>
+            <small>{settings.showAllChanges ? "Code changes shows the whole change." : "Code changes shows only the parts with issues found, so you can focus on what needs fixing."}</small>
+          </div>
+          <div className="li-end"><Switch on={settings.showAllChanges} label="Show all code changes" onChange={(showAllChanges) => set({ showAllChanges })} /></div>
+        </div>
       </div>
       <p className="note">Nothing is ever posted until you press Send.</p>
 
